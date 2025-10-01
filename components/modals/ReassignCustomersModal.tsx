@@ -3,6 +3,7 @@ import { useData } from '../../contexts/DataContext';
 import { useToast } from '../../contexts/ToastContext';
 import Button from '../ui/Button';
 import { Agent } from '../../types';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface ReassignCustomersModalProps {
     agent: Agent;
@@ -10,8 +11,9 @@ interface ReassignCustomersModalProps {
 }
 
 const ReassignCustomersModal: React.FC<ReassignCustomersModalProps> = ({ agent, onClose }) => {
-    const { state, dispatchWithOffline } = useData();
+    const { state } = useData();
     const { showToast } = useToast();
+    const [isLoading, setIsLoading] = useState(false);
     
     const otherAgents = useMemo(() => {
         return state.agents.filter(a => a.id !== agent.id && a.status === 'active');
@@ -19,7 +21,7 @@ const ReassignCustomersModal: React.FC<ReassignCustomersModalProps> = ({ agent, 
     
     const [selectedAgentId, setSelectedAgentId] = useState<number | ''>(otherAgents[0]?.id || '');
 
-    const handleSubmit = useCallback((e: React.FormEvent) => {
+    const handleSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
         if (!selectedAgentId) {
             showToast('Please select an agent to reassign customers to.', 'error');
@@ -28,20 +30,23 @@ const ReassignCustomersModal: React.FC<ReassignCustomersModalProps> = ({ agent, 
 
         const toAgent = state.agents.find(a => a.id === Number(selectedAgentId));
         if (!toAgent) {
-            console.error("Could not find agent to reassign to with ID:", selectedAgentId);
             showToast("An error occurred. Could not find the selected agent.", "error");
             return;
         }
 
         if (window.confirm(`Are you sure you want to reassign all of ${agent.firstName}'s customers to ${toAgent.firstName} ${toAgent.surname}? This action cannot be undone.`)) {
-            dispatchWithOffline({
-                type: 'REASSIGN_CUSTOMERS',
-                payload: { fromAgentId: agent.id, toAgentId: Number(selectedAgentId) },
-            });
-            showToast('Customers have been successfully reassigned.', 'success');
-            onClose();
+            setIsLoading(true);
+            try {
+                await firebaseService.reassignCustomers(agent.id, Number(selectedAgentId));
+                showToast('Customers have been successfully reassigned.', 'success');
+                onClose();
+            } catch (error: any) {
+                showToast(error.message || 'Failed to reassign customers.', 'error');
+            } finally {
+                setIsLoading(false);
+            }
         }
-    }, [selectedAgentId, state.agents, agent, dispatchWithOffline, showToast, onClose]);
+    }, [selectedAgentId, state.agents, agent, showToast, onClose]);
 
     return (
         <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4">
@@ -72,8 +77,10 @@ const ReassignCustomersModal: React.FC<ReassignCustomersModalProps> = ({ agent, 
                         
                     </div>
                     <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
-                        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-                        <Button type="submit" disabled={otherAgents.length === 0}>Reassign</Button>
+                        <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>Cancel</Button>
+                        <Button type="submit" disabled={isLoading || otherAgents.length === 0}>
+                            {isLoading ? 'Reassigning...' : 'Reassign'}
+                        </Button>
                     </div>
                 </form>
             </div>

@@ -6,20 +6,26 @@ import Button from '../../components/ui/Button';
 import CreateAgentModal from '../../components/modals/CreateAgentModal';
 import AgentStatusBadge from '../../components/ui/AgentStatusBadge';
 import { Agent } from '../../types';
+import * as firebaseService from '../../utils/firebaseService';
+import { useToast } from '../../contexts/ToastContext';
 
 const AdminAgents: React.FC = () => {
-    const { state, dispatchWithOffline } = useData();
-    const { agents, customers, requests } = state;
+    const { state } = useData();
+    const { showToast } = useToast();
+    const { agents, customers } = state;
     const navigate = useNavigate();
     const [isCreateModalOpen, setCreateModalOpen] = useState(false);
 
-    const handleToggleStatus = (agentId: number, currentStatus: 'active' | 'inactive') => {
+    const handleToggleStatus = async (agentId: number, currentStatus: 'active' | 'inactive') => {
         const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
         if (window.confirm(`Are you sure you want to ${newStatus === 'active' ? 'activate' : 'deactivate'} this agent?`)) {
-            dispatchWithOffline({
-                type: 'UPDATE_AGENT_STATUS',
-                payload: { agentId, status: newStatus }
-            });
+            // FIX: Replaced non-existent dispatchWithOffline with a direct call to firebaseService.
+            try {
+                await firebaseService.updateAgentStatus(agentId, newStatus);
+                showToast(`Agent status updated to ${newStatus}.`, 'success');
+            } catch (error: any) {
+                showToast(error.message || 'Failed to update agent status.', 'error');
+            }
         }
     };
 

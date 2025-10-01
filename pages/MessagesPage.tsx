@@ -5,11 +5,11 @@ import { useData } from '../contexts/DataContext';
 import Card from '../components/ui/Card';
 import ChatInterface from '../components/chat/ChatInterface';
 import { Agent, ChatMessage } from '../types';
-import * as api from '../utils/api';
+import * as firebaseService from '../utils/firebaseService';
 
 const MessagesPage: React.FC = () => {
     const { user } = useAuth();
-    const { state, dispatch } = useData();
+    const { state } = useData();
     const { agents, messages } = state;
     const location = useLocation();
 
@@ -58,10 +58,7 @@ const MessagesPage: React.FC = () => {
     const handleSelectChat = (partnerId: number | 'admin') => {
         setSelectedChatId(partnerId);
         // Mark messages as read on chat selection
-        dispatch({
-            type: 'MARK_MESSAGES_AS_READ',
-            payload: { chatPartnerId: partnerId, currentUserId }
-        });
+        firebaseService.markMessagesAsRead(partnerId, currentUserId);
     };
     
     const selectedChatMessages = useMemo(() => {
@@ -82,7 +79,7 @@ const MessagesPage: React.FC = () => {
     const handleSendMessage = async (text: string) => {
         if (!selectedChatId || !user) return;
 
-        await api.sendMessage({
+        await firebaseService.sendMessage({
             senderId: currentUserId,
             senderName: user.type === 'agent' ? `${user.firstName} ${user.surname}` : 'Admin User',
             recipientId: selectedChatId,
@@ -101,10 +98,10 @@ const MessagesPage: React.FC = () => {
                         <div
                             key={partner.id}
                             onClick={() => handleSelectChat(partner.id)}
-                            className={`p-4 cursor-pointer border-l-4 ${selectedChatId === partner.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-gray-100'}`}
+                            className={`p-4 cursor-pointer border-l-4 ${selectedChatId === partner.id ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20' : 'border-transparent hover:bg-gray-100 dark:hover:bg-gray-700/50'}`}
                         >
                             <div className="flex justify-between items-center">
-                                <p className="font-semibold text-gray-800">{`${partner.firstName} ${partner.surname}`}</p>
+                                <p className="font-semibold text-gray-800 dark:text-gray-200">{`${partner.firstName} ${partner.surname}`}</p>
                                 {unreadCounts.get(partner.id) && unreadCounts.get(partner.id)! > 0 &&
                                     <span className="px-2 py-1 text-xs font-bold text-white bg-red-500 rounded-full">{unreadCounts.get(partner.id)}</span>
                                 }
@@ -123,7 +120,7 @@ const MessagesPage: React.FC = () => {
                     />
                 ) : (
                     <div className="flex items-center justify-center h-full">
-                        <p className="text-gray-500">Select a conversation to start chatting.</p>
+                        <p className="text-gray-500 dark:text-gray-400">Select a conversation to start chatting.</p>
                     </div>
                 )}
             </Card>

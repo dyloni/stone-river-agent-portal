@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
-import { faker } from '@faker-js/faker';
-import { useData } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import Button from '../ui/Button';
 import { Agent } from '../../types';
 import CameraCaptureModal from './CameraCaptureModal';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface CreateAgentModalProps {
     onClose: () => void;
 }
 
-type NewAgentData = Omit<Agent, 'id' | 'agentCode' | 'type' | 'profilePicture' | 'status' | 'assigningAdminId' | 'idCopyImage' | 'proofOfResidenceImage'>;
+// FIX: This type now matches the expected parameter type in firebaseService.createAgent.
+type NewAgentData = Omit<Agent, 'id' | 'type' | 'profilePicture' | 'status' | 'assigningAdminId' | 'idCopyImage' | 'proofOfResidenceImage'>;
 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { label: string }> = ({ label, id, ...props }) => (
     <div>
@@ -39,9 +39,9 @@ const FormSection: React.FC<{ title: string, children: React.ReactNode }> = ({ t
 );
 
 const CreateAgentModal: React.FC<CreateAgentModalProps> = ({ onClose }) => {
-    const { state, dispatchWithOffline } = useData();
     const { user } = useAuth();
     const { showToast } = useToast();
+    const [isLoading, setIsLoading] = useState(false);
     const [agentData, setAgentData] = useState<NewAgentData>({
         firstName: '',
         surname: '',
@@ -53,6 +53,7 @@ const CreateAgentModal: React.FC<CreateAgentModalProps> = ({ onClose }) => {
         region: 'Harare',
         startDate: new Date().toISOString().split('T')[0],
         position: 'Field Agent',
+        agentCode: '', // Will be generated
     });
     const [idCopyImage, setIdCopyImage] = useState<string | null>(null);
     const [proofOfResidenceImage, setProofOfResidenceImage] = useState<string | null>(null);
@@ -62,29 +63,27 @@ const CreateAgentModal: React.FC<CreateAgentModalProps> = ({ onClose }) => {
         setAgentData({ ...agentData, [e.target.name]: e.target.value });
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!user || user.type !== 'admin') {
             showToast('You are not authorized to create an agent.', 'error');
             return;
         }
-
-        const newAgentCode = `AG${faker.number.int({ min: 100000, max: 999999 })}`;
-
-        dispatchWithOffline({
-            type: 'ADD_AGENT',
-            payload: { 
-                ...agentData, 
-                agentCode: newAgentCode,
-                assigningAdminId: user.id,
-                idCopyImage: idCopyImage || undefined,
-                proofOfResidenceImage: proofOfResidenceImage || undefined,
-            },
-        });
-
-        // FIX: The showToast function only accepts 2 arguments (message, type), not a third argument for duration.
-        showToast(`Agent created with code ${newAgentCode}. They must be activated and will be prompted to set a password on first login.`, 'success');
-        onClose();
+        setIsLoading(true);
+        try {
+            const newAgent = await firebaseService.createAgent(
+                agentData,
+                user.id,
+                idCopyImage || undefined,
+                proofOfResidenceImage || undefined
+            );
+            showToast(`Agent created with code ${newAgent.agentCode}. They must be activated and will be prompted to set a password on first login.`, 'success');
+            onClose();
+        } catch (error: any) {
+            showToast(error.message || "Failed to create agent.", "error");
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -132,8 +131,8 @@ const CreateAgentModal: React.FC<CreateAgentModalProps> = ({ onClose }) => {
                             </FormSection>
                         </div>
                         <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
-                            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-                            <Button type="submit">Create Agent</Button>
+                            <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>Cancel</Button>
+                            <Button type="submit" disabled={isLoading}>{isLoading ? 'Creating...' : 'Create Agent'}</Button>
                         </div>
                     </form>
                 </div>

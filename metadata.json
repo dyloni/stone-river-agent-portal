@@ -1,5 +1,5 @@
 {
-  "name": "Copy of Stone River Agent Portal 1.1",
+  "name": "Copy of Stone River Agent Portal 1.0.9",
   "description": "A web application for Stone River Funeral Services agents and administrators to manage customer registrations, policy adjustments, and payments.",
   "requestFramePermissions": [
     "camera"

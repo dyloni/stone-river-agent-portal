@@ -5,7 +5,6 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { DataProvider, useData } from './contexts/DataContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
-import { useSync } from './hooks/useSync';
 import Login from './pages/Login';
 import Layout from './components/layout/Layout';
 
@@ -31,21 +30,23 @@ import ProfilePage from './pages/ProfilePage';
 const App: React.FC = () => {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <ToastProvider>
+      <ToastProvider>
+        <AuthProvider>
           <DataProvider>
             <Main />
           </DataProvider>
-        </ToastProvider>
-      </AuthProvider>
+        </AuthProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 };
 
 const Main: React.FC = () => {
-  const { user } = useAuth();
-  const { dispatch } = useData();
-  useSync(dispatch); // Initialize the sync service
+  const { user, loading } = useAuth();
+
+  if (loading) {
+     return null; // Or a full-page loader
+  }
 
   if (!user) {
     return <Login />;

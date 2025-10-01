@@ -1,12 +1,13 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { Agent, Admin } from '../types';
-import { MOCK_AGENTS, MOCK_ADMINS } from '../constants';
+import * as firebaseService from '../utils/firebaseService';
 
 export type User = Agent | Admin;
 
 interface AuthContextType {
   user: User | null;
-  login: (id: number, type: 'agent' | 'admin') => void;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   refreshUser: (updatedUser: User) => void;
 }
@@ -14,49 +15,38 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      const storedUser = localStorage.getItem('user');
-      if (storedUser) {
-        return JSON.parse(storedUser);
-      }
-    } catch (error) {
-      console.error("Failed to parse user from localStorage", error);
-    }
-    return null;
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const login = (id: number, type: 'agent' | 'admin') => {
-    let loggedInUser: User | undefined;
-    if (type === 'agent') {
-      loggedInUser = MOCK_AGENTS.find(a => a.id === id);
-    } else {
-      loggedInUser = MOCK_ADMINS.find(a => a.id === id);
-    }
-    
-    if (loggedInUser) {
-      localStorage.setItem('user', JSON.stringify(loggedInUser));
+  useEffect(() => {
+    // This simulates onAuthStateChanged
+    const unsubscribe = firebaseService.onAuthStateChanged((loggedInUser) => {
       setUser(loggedInUser);
-    } else {
-        alert('Invalid credentials');
-    }
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const login = async (email: string, password: string) => {
+    await firebaseService.signInWithEmailAndPassword(email, password);
+    // The onAuthStateChanged listener will handle setting the user state
   };
 
   const logout = () => {
-    localStorage.removeItem('user');
-    setUser(null);
-    // Also clears the offline sync queue on logout
-    indexedDB.deleteDatabase('stone-river-offline');
+    firebaseService.signOut();
+    // The onAuthStateChanged listener will handle clearing the user state
     window.location.hash = '/';
   };
 
   const refreshUser = (updatedUser: User) => {
-      localStorage.setItem('user', JSON.stringify(updatedUser));
+      // In a real app, this might not be needed if all user updates come from the backend.
+      // For the simulation, this keeps the local user object in sync with profile updates.
       setUser(updatedUser);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

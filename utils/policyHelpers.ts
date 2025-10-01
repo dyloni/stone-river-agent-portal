@@ -5,14 +5,13 @@ import { FUNERAL_PRICING, MEDICAL_PRICING, CASH_BASED_ADDON_PRICING } from '../c
 export const calculatePremium = (policyData: {
     participants?: Partial<Participant>[];
     funeralPackage?: FuneralPackage | null;
-    cashBackAddon?: CashBasedAddon | null;
 }): number => {
     if (!policyData.funeralPackage || !policyData.participants || policyData.participants.length === 0) {
         return 0;
     }
 
     let total = 0;
-    const { participants, funeralPackage, cashBackAddon } = policyData;
+    const { participants, funeralPackage } = policyData;
     
     // 1. Calculate Funeral Premium
     const pricing = FUNERAL_PRICING[funeralPackage];
@@ -21,10 +20,12 @@ export const calculatePremium = (policyData: {
     const dependentsCount = participants.filter(p => p.relationship === 'Dependent').length;
 
     let funeralTotal = 0;
+    // FIX: Check if policyholder exists before calculating their premium portion.
+    const hasPolicyholder = participants.some(p => p.relationship === 'Self');
     if (hasSpouse) {
         // Family rate covers policyholder + spouse
         funeralTotal = pricing.family;
-    } else {
+    } else if (hasPolicyholder) {
         // Just the policyholder pays the single rate
         funeralTotal = pricing.single;
     }
@@ -46,10 +47,15 @@ export const calculatePremium = (policyData: {
     }
     total += medicalTotal;
 
-    // 3. Calculate Cash-Based Add-on
-    if (cashBackAddon && cashBackAddon !== CashBasedAddon.NONE) {
-        total += CASH_BASED_ADDON_PRICING[cashBackAddon].premium;
+    // 3. Calculate Cash-Based Add-on (per head for all participants)
+    let cashBackTotal = 0;
+    for (const participant of participants) {
+        if (participant.cashBackAddon && participant.cashBackAddon !== CashBasedAddon.NONE) {
+            cashBackTotal += CASH_BASED_ADDON_PRICING[participant.cashBackAddon].premium;
+        }
     }
+    total += cashBackTotal;
+
 
     return total;
 };
@@ -72,6 +78,7 @@ export const getNextPaymentPeriod = (customer: Customer, requests: AppRequest[])
 };
 
 export const calculateOutstandingBalance = (customer: Customer, requests: AppRequest[]): { monthsDue: number, balance: number, cappedMonths: number } => {
+    // FIX: Pass the customer object which contains participants and funeralPackage.
     const premium = calculatePremium(customer);
     if (premium <= 0) return { monthsDue: 0, balance: 0, cappedMonths: 0 };
 
@@ -85,6 +92,7 @@ export const calculateOutstandingBalance = (customer: Customer, requests: AppReq
 
     const approvedPayments = requests.filter((req): req is MakePaymentRequest =>
         req.requestType === RequestType.MAKE_PAYMENT &&
+        'customerId' in req &&
         req.customerId === customer.id &&
         req.status === RequestStatus.APPROVED
     );

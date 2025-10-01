@@ -37,6 +37,7 @@ const AdminCustomers: React.FC = () => {
         
         if (medicalFilter !== 'All') {
             filtered = filtered.filter(c => {
+                // FIX: .find() now works correctly on the participants array.
                 const self = c.participants.find(p => p.relationship === 'Self');
                 return self?.medicalPackage === medicalFilter;
             });

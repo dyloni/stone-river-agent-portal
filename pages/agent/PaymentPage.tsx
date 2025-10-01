@@ -1,8 +1,3 @@
-
-
-
-
-
 import React, { useState, useMemo } from 'react';
 import { useData } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -15,6 +10,7 @@ import PolicyStatusBadge from '../../components/ui/PolicyStatusBadge';
 import { getEffectivePolicyStatus } from '../../utils/statusHelpers';
 import CameraCaptureModal from '../../components/modals/CameraCaptureModal';
 import PolicyAdjustmentModal from '../../components/modals/PolicyAdjustmentModal';
+import * as firebaseService from '../../utils/firebaseService';
 
 const DetailItem: React.FC<{ label: string, value: string | React.ReactNode }> = ({ label, value }) => (
     <div>
@@ -25,7 +21,7 @@ const DetailItem: React.FC<{ label: string, value: string | React.ReactNode }> =
 
 const PaymentPage: React.FC = () => {
     const { user } = useAuth();
-    const { state, dispatchWithOffline } = useData();
+    const { state } = useData();
     const { showToast } = useToast();
     const { customers, requests } = state;
     const [searchTerm, setSearchTerm] = useState('');
@@ -66,13 +62,12 @@ const PaymentPage: React.FC = () => {
         setReceiptImage(null);
     }
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!user || user.type !== 'agent' || !selectedCustomer || !paymentAmount || Number(paymentAmount) <= 0) return;
 
         const nextPeriod = getNextPaymentPeriod(selectedCustomer, requests);
         
-        // FIX: Assign payload to a variable to avoid TypeScript excess property checking on object literals for union types.
         const payload: Omit<MakePaymentRequest, 'id' | 'status' | 'createdAt' | 'adminNotes'> = {
             requestType: RequestType.MAKE_PAYMENT,
             agentId: user.id,
@@ -84,15 +79,18 @@ const PaymentPage: React.FC = () => {
             receiptFilename: receiptFilename || 'N/A',
             receiptImage: receiptImage || undefined,
         };
-
-        dispatchWithOffline({
-            type: 'ADD_REQUEST',
-            payload,
-        });
-        showToast(`Payment request for ${selectedCustomer.firstName} submitted!`, 'success');
-        handleClearSelection();
+        
+        // FIX: Replaced non-existent dispatchWithOffline with a direct call to firebaseService.
+        try {
+            await firebaseService.addRequest(payload);
+            showToast(`Payment request for ${selectedCustomer.firstName} submitted!`, 'success');
+            handleClearSelection();
+        } catch (error: any) {
+            showToast(error.message || 'Failed to submit payment request.', 'error');
+        }
     };
     
+    // FIX: Accessing participants from an array is now correct.
     const selfParticipant = useMemo(() => selectedCustomer?.participants.find(p => p.relationship === 'Self'), [selectedCustomer]);
 
     return (
@@ -139,16 +137,17 @@ const PaymentPage: React.FC = () => {
                                 <div className="grid grid-cols-2 gap-6">
                                     <DetailItem label="Policy Number" value={selectedCustomer.policyNumber} />
                                     <DetailItem label="Status" value={<PolicyStatusBadge status={getEffectivePolicyStatus(selectedCustomer, requests)} />} />
+                                    {/* FIX: calculatePremium now works correctly. */}
                                     <DetailItem label="Monthly Premium" value={`$${calculatePremium(selectedCustomer).toFixed(2)}`} />
                                     <DetailItem label="Funeral Package" value={selectedCustomer.funeralPackage} />
-                                    {/* FIX: Correctly access medicalPackage from the 'Self' participant, not the customer object. */}
+                                    {/* FIX: Correctly access medicalPackage from the 'Self' participant. */}
                                     <DetailItem label="Medical Add-on" value={selfParticipant?.medicalPackage || 'None'} />
-                                    <DetailItem label="Cash-Back" value={selectedCustomer.cashBackAddon} />
                                 </div>
                                 <Button onClick={() => setIsAdjustModalOpen(true)} variant="secondary" className="w-full mt-6">Adjust Policy</Button>
                             </Card>
                             <Card title="Participants">
                                 <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+                                   {/* FIX: .map() now works correctly on the participants array. */}
                                    {selectedCustomer.participants.map(p => (
                                        <li key={p.id} className="py-3">
                                            <p className="font-medium text-gray-900 dark:text-gray-200">{`${p.firstName} ${p.surname}`}</p>

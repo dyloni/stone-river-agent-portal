@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
-// FIX: Added RequestStatus to imports
-import { AppRequest, RequestType, AddDependentRequestType, EditCustomerDetailsRequest, MakePaymentRequest, RequestStatus } from '../../types';
+import { AppRequest, RequestType, AddDependentRequestType, EditCustomerDetailsRequest, MakePaymentRequest, RequestStatus, PolicyAdjustmentRequest } from '../../types';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import Badge from '../ui/Badge';
+import { calculatePremium } from '../../utils/policyHelpers';
 
 interface ViewRequestModalProps {
     request: AppRequest;
     onClose: () => void;
-    // FIX: Added optional props for admin actions
     isAdmin?: boolean;
-    onUpdateRequest?: (requestId: number, newStatus: RequestStatus, adminNotes?: string) => void;
+    // FIX: Changed requestId to string to match the AppRequest id type.
+    onUpdateRequest?: (requestId: string, newStatus: RequestStatus, adminNotes?: string) => void;
 }
 
 const DetailRow: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
@@ -42,21 +42,43 @@ const renderRequestDetails = (request: AppRequest) => {
                     {Object.keys(req.newValues).map(key => {
                         const oldValue = req.oldValues[key as keyof typeof req.oldValues];
                         const newValue = req.newValues[key as keyof typeof req.newValues];
-
-                        // FIX: Handle rendering of array values (like participants) to prevent React errors.
-                        // This avoids trying to render an array of objects, which is not a valid ReactNode.
                         return (
                             <DetailRow key={key} label={`Change ${key}`} value={
                                 <>
-                                    From: <strong>{Array.isArray(oldValue) ? `${oldValue.length} items` : (oldValue || 'N/A')}</strong>
+                                    {/* FIX: Handle objects and arrays in a user-friendly way. */}
+                                    From: <strong>{typeof oldValue === 'object' ? `[Complex Data]` : (oldValue || 'N/A')}</strong>
                                     <br/> 
-                                    To: <strong>{Array.isArray(newValue) ? `${newValue.length} items` : newValue}</strong>
+                                    To: <strong>{typeof newValue === 'object' ? `[Complex Data]` : newValue}</strong>
                                 </>
                             } />
                         );
                     })}
                 </>
             );
+        }
+        case RequestType.ADJUST_POLICY: {
+             const req = request as PolicyAdjustmentRequest;
+             // FIX: calculatePremium now works correctly as participants is an array.
+             const oldPremium = calculatePremium(req.oldValues);
+             const newPremium = calculatePremium(req.newValues);
+             return (
+                 <>
+                    <DetailRow label="Customer ID" value={req.customerId} />
+                    <DetailRow label="Funeral Package" value={
+                        <>
+                            From: <strong>{req.oldValues.funeralPackage}</strong><br/>
+                            To: <strong>{req.newValues.funeralPackage}</strong>
+                        </>
+                    }/>
+                     <DetailRow label="Monthly Premium" value={
+                        <>
+                            From: <strong>${oldPremium.toFixed(2)}</strong><br/>
+                            To: <strong>${newPremium.toFixed(2)}</strong>
+                        </>
+                    }/>
+                     <DetailRow label="Participant Changes" value="Medical/Cash-back details may have been updated." />
+                 </>
+             )
         }
         case RequestType.MAKE_PAYMENT: {
             const req = request as MakePaymentRequest;
@@ -84,6 +106,7 @@ const ViewRequestModal: React.FC<ViewRequestModalProps> = ({ request, onClose, i
     const [adminNotes, setAdminNotes] = useState('');
 
     const handleApprove = () => {
+        // FIX: request.id is a string, which now matches the expected type.
         onUpdateRequest?.(request.id, RequestStatus.APPROVED, adminNotes);
     };
 
@@ -92,6 +115,7 @@ const ViewRequestModal: React.FC<ViewRequestModalProps> = ({ request, onClose, i
             alert('Please provide a reason for rejection in the notes.');
             return;
         }
+        // FIX: request.id is a string, which now matches the expected type.
         onUpdateRequest?.(request.id, RequestStatus.REJECTED, adminNotes);
     };
 

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import * as firebaseService from '../utils/firebaseService';
 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { label: string }> = ({ label, id, ...props }) => (
     <div>
@@ -14,20 +14,13 @@ const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { label: str
 
 const ProfilePage: React.FC = () => {
     const { user, refreshUser } = useAuth();
-    const { dispatch } = useData();
     const { showToast } = useToast();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const [profile, setProfile] = useState({
-        firstName: '',
-        surname: '',
-    });
-    const [password, setPassword] = useState({
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: '',
-    });
+    const [profile, setProfile] = useState({ firstName: '', surname: '' });
+    const [password, setPassword] = useState({ newPassword: '', confirmPassword: '' });
     const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
         if (user) {
@@ -65,28 +58,26 @@ const ProfilePage: React.FC = () => {
         }
     };
 
-    const handlePhotoUpload = () => {
+    const handlePhotoUpload = async () => {
         if (photoPreview && photoPreview !== user.profilePicture) {
-            dispatch({
-                type: 'UPDATE_USER_PHOTO',
-                payload: { userId: user.id, userType: user.type, photo: photoPreview }
-            });
+            setIsSaving(true);
+            await firebaseService.updateUserPhoto(user.id, user.type, photoPreview);
             refreshUser({ ...user, profilePicture: photoPreview });
             showToast('Profile photo updated!', 'success');
+            setIsSaving(false);
         }
     };
 
-    const handleProfileSubmit = (e: React.FormEvent) => {
+    const handleProfileSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        dispatch({
-            type: 'UPDATE_USER_DETAILS',
-            payload: { userId: user.id, userType: user.type, ...profile }
-        });
+        setIsSaving(true);
+        await firebaseService.updateUserDetails(user.id, user.type, profile.firstName, profile.surname);
         refreshUser({ ...user, ...profile });
         showToast('Profile updated successfully!', 'success');
+        setIsSaving(false);
     };
 
-    const handlePasswordSubmit = (e: React.FormEvent) => {
+    const handlePasswordSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (password.newPassword !== password.confirmPassword) {
             showToast('New passwords do not match.', 'error');
@@ -96,8 +87,16 @@ const ProfilePage: React.FC = () => {
             showToast('New password must be at least 6 characters long.', 'error');
             return;
         }
-        showToast('Password changed successfully! (Simulation)', 'success');
-        setPassword({ currentPassword: '', newPassword: '', confirmPassword: '' });
+        setIsSaving(true);
+        try {
+            await firebaseService.updatePassword(password.newPassword);
+            showToast('Password changed successfully!', 'success');
+            setPassword({ newPassword: '', confirmPassword: '' });
+        } catch(error: any) {
+            showToast(error.message, 'error');
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     return (
@@ -120,12 +119,12 @@ const ProfilePage: React.FC = () => {
                                 accept="image/png, image/jpeg"
                                 className="hidden"
                             />
-                            <Button type="button" variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                            <Button type="button" variant="secondary" onClick={() => fileInputRef.current?.click()} disabled={isSaving}>
                                 Change Photo
                             </Button>
                             {photoPreview && photoPreview !== user.profilePicture && (
-                                <Button type="button" onClick={handlePhotoUpload}>
-                                    Save Photo
+                                <Button type="button" onClick={handlePhotoUpload} disabled={isSaving}>
+                                    {isSaving ? 'Saving...' : 'Save Photo'}
                                 </Button>
                             )}
                         </div>
@@ -142,18 +141,21 @@ const ProfilePage: React.FC = () => {
                                 <Input label={userCodeLabel} name="code" value={userCode} disabled className="bg-gray-100 dark:bg-gray-600 cursor-not-allowed" />
                             </div>
                             <div className="text-right pt-2">
-                                <Button type="submit">Save Changes</Button>
+                                <Button type="submit" disabled={isSaving}>
+                                    {isSaving ? 'Saving...' : 'Save Changes'}
+                                </Button>
                             </div>
                         </form>
                     </Card>
 
                     <Card title="Change Password">
                         <form onSubmit={handlePasswordSubmit} className="space-y-4">
-                            <Input label="Current Password" name="currentPassword" type="password" value={password.currentPassword} onChange={handlePasswordChange} required />
                             <Input label="New Password" name="newPassword" type="password" value={password.newPassword} onChange={handlePasswordChange} required />
                             <Input label="Confirm New Password" name="confirmPassword" type="password" value={password.confirmPassword} onChange={handlePasswordChange} required />
                             <div className="text-right pt-2">
-                                <Button type="submit">Change Password</Button>
+                                <Button type="submit" disabled={isSaving}>
+                                    {isSaving ? 'Saving...' : 'Change Password'}
+                                </Button>
                             </div>
                         </form>
                     </Card>

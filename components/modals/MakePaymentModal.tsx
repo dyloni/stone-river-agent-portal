@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { calculateOutstandingBalance, getNextPaymentPeriod } from '../../utils/policyHelpers';
 import CameraCaptureModal from './CameraCaptureModal';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface MakePaymentModalProps {
     customer: Customer;
@@ -16,8 +17,9 @@ interface MakePaymentModalProps {
 
 const MakePaymentModal: React.FC<MakePaymentModalProps> = ({ customer, onClose }) => {
     const { user } = useAuth();
-    const { state, dispatchWithOffline } = useData();
+    const { state } = useData();
     const { showToast } = useToast();
+    const [isLoading, setIsLoading] = useState(false);
     
     const balance = calculateOutstandingBalance(customer, state.requests);
     const nextPeriod = getNextPaymentPeriod(customer, state.requests);
@@ -28,29 +30,32 @@ const MakePaymentModal: React.FC<MakePaymentModalProps> = ({ customer, onClose }
     const [receiptImage, setReceiptImage] = useState<string | null>(null);
     const [isCameraOpen, setIsCameraOpen] = useState(false);
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!user || user.type !== 'agent' || !paymentAmount || Number(paymentAmount) <= 0) return;
 
-        // FIX: Assign payload to a variable to avoid TypeScript excess property checking on object literals for union types.
-        const payload: Omit<MakePaymentRequest, 'id' | 'status' | 'createdAt' | 'adminNotes'> = {
-            requestType: RequestType.MAKE_PAYMENT,
-            agentId: user.id,
-            customerId: customer.id,
-            paymentAmount: Number(paymentAmount),
-            paymentType: 'Renewal',
-            paymentMethod,
-            paymentPeriod: nextPeriod,
-            receiptFilename: receiptFilename || 'N/A',
-            receiptImage: receiptImage || undefined,
-        };
+        setIsLoading(true);
+        try {
+            const payload = {
+                requestType: RequestType.MAKE_PAYMENT,
+                agentId: user.id,
+                customerId: customer.id,
+                paymentAmount: Number(paymentAmount),
+                paymentType: 'Renewal' as const,
+                paymentMethod,
+                paymentPeriod: nextPeriod,
+                receiptFilename: receiptFilename || 'N/A',
+                receiptImage: receiptImage || undefined,
+            };
 
-        dispatchWithOffline({
-            type: 'ADD_REQUEST',
-            payload,
-        });
-        showToast('Payment request submitted successfully!', 'success');
-        onClose();
+            await firebaseService.addRequest(payload);
+            showToast('Payment request submitted successfully!', 'success');
+            onClose();
+        } catch (error: any) {
+             showToast(error.message || 'Failed to submit payment.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -89,8 +94,8 @@ const MakePaymentModal: React.FC<MakePaymentModalProps> = ({ customer, onClose }
                             </div>
                         </div>
                         <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
-                            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-                            <Button type="submit">Submit Payment</Button>
+                            <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>Cancel</Button>
+                            <Button type="submit" disabled={isLoading}>{isLoading ? 'Submitting...' : 'Submit Payment'}</Button>
                         </div>
                     </form>
                 </div>

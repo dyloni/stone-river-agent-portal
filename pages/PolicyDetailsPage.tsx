@@ -40,6 +40,7 @@ const ParticipantAccordionItem: React.FC<{ participant: Participant, customer: C
                 <div className="text-right">
                     <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Member ID: {memberId}</p>
                     <p className="text-sm text-gray-500 dark:text-gray-400">Medical: {participant.medicalPackage}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Cash Back: {participant.cashBackAddon}</p>
                 </div>
                  <svg xmlns="http://www.w3.org/2000/svg" className={`h-6 w-6 transform transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -70,7 +71,8 @@ const PolicyDetailsPage: React.FC = () => {
     const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
 
     const customer = useMemo(
-        () => state.customers.find(c => c.id === Number(id)),
+        // FIX: Compare string IDs directly.
+        () => state.customers.find(c => c.id === id),
         [state.customers, id]
     );
 
@@ -81,6 +83,7 @@ const PolicyDetailsPage: React.FC = () => {
 
     const monthlyPremium = useMemo(() => {
         if (!customer) return 0;
+        // FIX: calculatePremium now works correctly as customer.participants is an array.
         return calculatePremium(customer);
     }, [customer]);
 
@@ -96,6 +99,7 @@ const PolicyDetailsPage: React.FC = () => {
 
     const policyholderParticipant = useMemo(() => {
         if (!customer) return null;
+        // FIX: .find() method now works correctly on the participants array.
         return customer.participants.find(p => p.relationship === 'Self');
     }, [customer]);
 
@@ -150,10 +154,10 @@ const PolicyDetailsPage: React.FC = () => {
                                 <DetailItem label="Policy Number" value={customer.policyNumber} />
                                 <DetailItem label="Status" value={<PolicyStatusBadge status={effectiveStatus} />} />
                                 <DetailItem label="Monthly Premium" value={`$${monthlyPremium.toFixed(2)}`} />
+                                <DetailItem label="Policy Type" value={customer.policyType} />
                                 <DetailItem label="Policy Start Date" value={new Date(customer.policyStartDate).toLocaleDateString()} />
                                 <DetailItem label="Assigned Agent" value={agent ? `${agent.firstName} ${agent.surname}` : 'N/A'} />
                                 <DetailItem label="Funeral Package" value={customer.funeralPackage} />
-                                <DetailItem label="Cashback Addon" value={customer.cashBackAddon} />
                             </div>
                         </Card>
 
@@ -181,6 +185,7 @@ const PolicyDetailsPage: React.FC = () => {
 
                         <Card title="Package Participants Details">
                             <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+                                {/* FIX: .map() now works correctly on the participants array. */}
                                 {customer.participants.map(p => (
                                     <ParticipantAccordionItem key={p.id} participant={p} customer={customer} defaultOpen={p.relationship === 'Self'} />
                                 ))}

@@ -1,10 +1,11 @@
 
+
 import React, { useState } from 'react';
-import { Customer, Participant, RequestType, AddDependentRequestType, MedicalPackage } from '../../types';
+import { Customer, Participant, RequestType, AddDependentRequestType, MedicalPackage, CashBasedAddon } from '../../types';
 import Button from '../ui/Button';
-import { useData } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface AddDependentModalProps {
     customer: Customer;
@@ -30,9 +31,8 @@ const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { label: 
 
 const AddDependentModal: React.FC<AddDependentModalProps> = ({ customer, onClose }) => {
     const { user } = useAuth();
-    const { dispatchWithOffline } = useData();
     const { showToast } = useToast();
-    {/* FIX: The state type for `dependent` was incorrect, requiring a `memberSuffix` which is generated later. Changed the type to omit `memberSuffix`. */}
+    const [isLoading, setIsLoading] = useState(false);
     const [dependent, setDependent] = useState<Omit<Participant, 'id' | 'memberSuffix' | 'relationship'>>({
         firstName: '',
         surname: customer.surname,
@@ -46,8 +46,8 @@ const AddDependentModal: React.FC<AddDependentModalProps> = ({ customer, onClose
         streetAddress: '',
         town: '',
         postalAddress: '',
-        // FIX: Added missing medicalPackage property to satisfy the Participant type.
         medicalPackage: MedicalPackage.NONE,
+        cashBackAddon: CashBasedAddon.NONE,
     });
     const [relationship, setRelationship] = useState<'Spouse' | 'Child' | 'Dependent'>('Child');
 
@@ -56,29 +56,32 @@ const AddDependentModal: React.FC<AddDependentModalProps> = ({ customer, onClose
         setDependent(prev => ({ ...prev, [name]: value }));
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!user || user.type !== 'agent') return;
         
-        {/* FIX: The type for `dependentData` was incorrect. It should not include `memberSuffix`. */}
         const dependentData: Omit<Participant, 'id' | 'memberSuffix'> = {
             ...dependent,
             relationship,
         };
 
-        const payload: Omit<AddDependentRequestType, 'id' | 'status' | 'createdAt' | 'adminNotes'> = {
+        const payload = {
             requestType: RequestType.ADD_DEPENDENT,
             agentId: user.id,
             customerId: customer.id,
             dependentData,
         };
 
-        dispatchWithOffline({
-            type: 'ADD_REQUEST',
-            payload,
-        });
-        showToast('Request to add dependent submitted successfully!', 'success');
-        onClose();
+        setIsLoading(true);
+        try {
+            await firebaseService.addRequest(payload);
+            showToast('Request to add dependent submitted successfully!', 'success');
+            onClose();
+        } catch(error: any) {
+            showToast(error.message || 'Failed to submit request.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -111,8 +114,8 @@ const AddDependentModal: React.FC<AddDependentModalProps> = ({ customer, onClose
                         </div>
                     </div>
                     <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
-                        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-                        <Button type="submit">Submit Request</Button>
+                        <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>Cancel</Button>
+                        <Button type="submit" disabled={isLoading}>{isLoading ? 'Submitting...' : 'Submit Request'}</Button>
                     </div>
                 </form>
             </div>

@@ -2,8 +2,8 @@ import React, { useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { useData } from '../../contexts/DataContext';
 import { useToast } from '../../contexts/ToastContext';
-import { NewCustomerImport } from '../../types';
 import Button from '../ui/Button';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface ImportCustomersModalProps {
     onClose: () => void;
@@ -15,7 +15,7 @@ const REQUIRED_COLUMNS = [
 ];
 
 const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) => {
-    const { state, dispatchWithOffline } = useData();
+    const { state } = useData();
     const { showToast } = useToast();
 
     const [file, setFile] = useState<File | null>(null);
@@ -48,7 +48,6 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                 const worksheet = workbook.Sheets[sheetName];
                 const json = XLSX.utils.sheet_to_json(worksheet);
 
-                // Validate headers
                 const headers = Object.keys(json[0] || {});
                 const missingColumns = REQUIRED_COLUMNS.filter(col => !headers.includes(col));
 
@@ -61,7 +60,6 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                 setParsedData(json);
             } catch (err) {
                 setError('Failed to parse the file. Please ensure it is a valid .xlsx or .csv file.');
-                console.error(err);
             }
             setIsLoading(false);
         };
@@ -87,7 +85,7 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
         }
     };
 
-    const handleImport = () => {
+    const handleImport = async () => {
         if (!assignedAgentId) {
             setError('Please assign an agent for the imported customers.');
             return;
@@ -97,29 +95,16 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
             return;
         }
 
-        const newCustomers: NewCustomerImport[] = parsedData.map(row => ({
-            firstName: row.firstName,
-            surname: row.surname,
-            dateOfBirth: row.dateOfBirth,
-            idNumber: String(row.idNumber),
-            gender: row.gender,
-            phone: String(row.phone),
-            email: row.email,
-            streetAddress: row.streetAddress,
-            town: row.town,
-            postalAddress: row.postalAddress,
-            // FIX: Add missing 'branch' property to satisfy the NewCustomerImport type.
-            branch: '',
-            assignedAgentId: Number(assignedAgentId),
-        }));
-
-        dispatchWithOffline({
-            type: 'BULK_ADD_CUSTOMERS',
-            payload: newCustomers,
-        });
-
-        showToast(`${newCustomers.length} customers imported successfully!`, 'success');
-        onClose();
+        setIsLoading(true);
+        try {
+            await firebaseService.bulkAddCustomers(parsedData, Number(assignedAgentId));
+            showToast(`${parsedData.length} customers imported successfully!`, 'success');
+            onClose();
+        } catch (error: any) {
+            showToast(error.message || 'Failed to import customers.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -128,7 +113,6 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                 <div className="p-6">
                     <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-4">Import Customers</h3>
                     
-                    {/* Instructions and Template */}
                     <div className="p-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg mb-4 text-sm text-gray-700 dark:text-gray-300">
                         <p className="font-semibold">Instructions:</p>
                         <ul className="list-disc list-inside mt-2 space-y-1">
@@ -141,7 +125,6 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                          </Button>
                     </div>
 
-                    {/* File Upload and Agent Assignment */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                         <div>
                             <label htmlFor="file-upload" className="block text-sm font-medium text-gray-700 dark:text-gray-300">Upload File</label>
@@ -166,7 +149,6 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                     {isLoading && <p className="text-center text-gray-500">Parsing file...</p>}
                     {error && <p className="text-center text-red-600 bg-red-50 dark:bg-red-900/50 dark:text-red-300 p-3 rounded-md">{error}</p>}
                     
-                    {/* Data Preview */}
                     {parsedData.length > 0 && (
                         <div>
                             <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Data Preview (first 5 rows):</p>
@@ -193,7 +175,7 @@ const ImportCustomersModal: React.FC<ImportCustomersModalProps> = ({ onClose }) 
                 <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
                     <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
                     <Button type="button" onClick={handleImport} disabled={isLoading || !!error || parsedData.length === 0 || !assignedAgentId}>
-                        Import {parsedData.length > 0 ? `${parsedData.length} Customers` : ''}
+                        {isLoading ? 'Importing...' : `Import ${parsedData.length > 0 ? `${parsedData.length} Customers` : ''}`}
                     </Button>
                 </div>
             </div>

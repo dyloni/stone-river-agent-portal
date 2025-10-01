@@ -28,6 +28,7 @@ export interface Agent extends BaseUser {
 export interface Admin extends BaseUser {
   type: 'admin';
   adminCode: string;
+  email: string;
 }
 
 // Policy & Customer Types
@@ -36,6 +37,11 @@ export enum PolicyStatus {
     OVERDUE = 'Overdue',
     INACTIVE = 'Inactive',
     CANCELLED = 'Cancelled',
+}
+
+export enum PolicyType {
+    STANDARD = 'Standard',
+    HYBRID = 'Hybrid',
 }
 
 export enum FuneralPackage {
@@ -49,9 +55,9 @@ export enum FuneralPackage {
 
 export enum MedicalPackage {
     NONE = 'None',
-    ZIMHEALTH = 'Zimhealth',
-    FAMILY_LIFE = 'Family Life',
-    ALKAANE = 'Alkaane',
+    PACKAGE_1_HEALTH = 'Package 1 Health',
+    ALKANE_LITE = 'Alkane Lite',
+    ALKANE = 'Alkane',
 }
 
 export enum CashBasedAddon {
@@ -63,7 +69,7 @@ export enum CashBasedAddon {
 }
 
 export interface Participant {
-  id: number;
+  id: string; // Firebase keys are strings
   memberSuffix: string;
   firstName: string;
   surname: string;
@@ -79,10 +85,11 @@ export interface Participant {
   town?: string;
   postalAddress?: string;
   medicalPackage: MedicalPackage;
+  cashBackAddon: CashBasedAddon;
 }
 
 export interface Customer {
-  id: number;
+  id: string; // Firebase keys are strings
   firstName: string;
   surname: string;
   dateOfBirth: string;
@@ -97,16 +104,17 @@ export interface Customer {
   postalAddress: string;
   policyNumber: string;
   policyStartDate: string;
+  policyType: PolicyType;
   assignedAgentId: number;
   status: PolicyStatus;
+  // FIX: Changed participants from an object to an array of Participant objects.
   participants: Participant[];
   funeralPackage: FuneralPackage;
-  cashBackAddon: CashBasedAddon;
   idDocumentImage?: string;
   signatureImage?: string;
 }
 
-export interface NewCustomerImport extends Omit<Customer, 'id' | 'policyNumber' | 'policyStartDate' | 'status' | 'participants' | 'funeralPackage' | 'cashBackAddon'> {
+export interface NewCustomerImport extends Omit<Customer, 'id' | 'policyNumber' | 'policyStartDate' | 'status' | 'participants' | 'funeralPackage' | 'policyType'> {
     // This type is used for bulk import, so it will only have the core fields.
 }
 
@@ -122,6 +130,7 @@ export enum RequestType {
     EDIT_CUSTOMER_DETAILS = 'Edit Customer Details',
     ADD_DEPENDENT = 'Add Dependent',
     FILE_CLAIM = 'File Claim',
+    ADJUST_POLICY = 'Adjust Policy'
 }
 
 export enum PaymentMethod {
@@ -132,7 +141,7 @@ export enum PaymentMethod {
 }
 
 export interface BaseRequest {
-    id: number;
+    id: string; // Firebase keys are strings
     agentId: number;
     status: RequestStatus;
     createdAt: string;
@@ -141,7 +150,7 @@ export interface BaseRequest {
 
 export interface MakePaymentRequest extends BaseRequest {
     requestType: RequestType.MAKE_PAYMENT;
-    customerId: number;
+    customerId: string;
     paymentAmount: number;
     paymentType: 'Initial' | 'Renewal';
     paymentMethod: PaymentMethod;
@@ -152,31 +161,47 @@ export interface MakePaymentRequest extends BaseRequest {
 
 export interface EditCustomerDetailsRequest extends BaseRequest {
     requestType: RequestType.EDIT_CUSTOMER_DETAILS;
-    customerId: number;
+    customerId: string;
     oldValues: Partial<Customer>;
     newValues: Partial<Customer>;
 }
 
 export interface AddDependentRequestType extends BaseRequest {
     requestType: RequestType.ADD_DEPENDENT;
-    customerId: number;
+    customerId: string;
     dependentData: Omit<Participant, 'id' | 'memberSuffix'>;
 }
 
 export interface FileClaimRequest extends BaseRequest {
     requestType: RequestType.FILE_CLAIM;
-    customerId: number;
-    participantId: number;
+    customerId: string;
+    participantId: string;
     claimType: 'Death' | 'Medical';
     incidentDate: string;
     details: string;
 }
 
-export type AppRequest = MakePaymentRequest | EditCustomerDetailsRequest | AddDependentRequestType | FileClaimRequest;
+export interface PolicyAdjustmentRequest extends BaseRequest {
+    requestType: RequestType.ADJUST_POLICY;
+    customerId: string;
+    oldValues: {
+        funeralPackage: FuneralPackage;
+        // FIX: Changed participants from an object to an array.
+        participants: Participant[];
+    };
+    newValues: {
+        funeralPackage: FuneralPackage;
+        // FIX: Changed participants from an object to an array.
+        participants: Participant[];
+    };
+}
+
+
+export type AppRequest = MakePaymentRequest | EditCustomerDetailsRequest | AddDependentRequestType | FileClaimRequest | PolicyAdjustmentRequest;
 
 // Chat/Message Types
 export interface ChatMessage {
-    id: number;
+    id: string; // Firebase keys are strings
     senderId: number | 'admin';
     senderName: string;
     recipientId: number | 'admin';
@@ -186,17 +211,13 @@ export interface ChatMessage {
 }
 
 // Reducer Action Types
+export type AppData = {
+  agents: Agent[];
+  admins: Admin[];
+  customers: Customer[];
+  requests: AppRequest[];
+  messages: ChatMessage[];
+};
+
 export type Action =
-  | { type: 'ADD_AGENT'; payload: Omit<Agent, 'id' | 'type' | 'status' | 'profilePicture'> }
-  | { type: 'UPDATE_AGENT_STATUS'; payload: { agentId: number; status: 'active' | 'inactive' } }
-  | { type: 'ADMIN_UPDATE_AGENT_DETAILS'; payload: { agentId: number; details: Partial<Agent> } }
-  // FIX: Changed the type for `customerData` to allow `participants` to be passed without `id` and `memberSuffix`, which are generated by the reducer.
-  | { type: 'ADD_CUSTOMER'; payload: { agentId: number; customerData: Omit<Customer, 'id' | 'assignedAgentId' | 'status' | 'participants'> & { participants: Omit<Participant, 'id' | 'memberSuffix'>[] }; paymentAmount: number; paymentMethod: PaymentMethod; receiptFilename: string; receiptImage?: string } }
-  | { type: 'BULK_ADD_CUSTOMERS'; payload: NewCustomerImport[] }
-  | { type: 'REASSIGN_CUSTOMERS'; payload: { fromAgentId: number; toAgentId: number } }
-  | { type: 'ADD_REQUEST'; payload: Omit<AppRequest, 'id' | 'status' | 'createdAt' | 'adminNotes'> }
-  | { type: 'UPDATE_REQUEST'; payload: { requestId: number; newStatus: RequestStatus; adminNotes?: string } }
-  | { type: 'SEND_MESSAGE'; payload: Omit<ChatMessage, 'id' | 'timestamp' | 'status'> }
-  | { type: 'MARK_MESSAGES_AS_READ'; payload: { chatPartnerId: number | 'admin', currentUserId: number | 'admin' } }
-  | { type: 'UPDATE_USER_PHOTO'; payload: { userId: number; userType: 'agent' | 'admin'; photo: string } }
-  | { type: 'UPDATE_USER_DETAILS'; payload: { userId: number; userType: 'agent' | 'admin'; firstName: string; surname: string } };
+  | { type: 'SET_DATA'; payload: { path: keyof AppData, data: any } };

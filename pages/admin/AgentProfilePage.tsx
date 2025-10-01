@@ -5,13 +5,12 @@ import { useToast } from '../../contexts/ToastContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import PolicyStatusBadge from '../../components/ui/PolicyStatusBadge';
-import Badge from '../../components/ui/Badge';
 import { getEffectivePolicyStatus } from '../../utils/statusHelpers';
 import { MakePaymentRequest, RequestType, Agent, PolicyStatus } from '../../types';
 import AgentStatusBadge from '../../components/ui/AgentStatusBadge';
 import EditAgentModal from '../../components/modals/EditAgentModal';
 import ReassignCustomersModal from '../../components/modals/ReassignCustomersModal';
-
+import * as firebaseService from '../../utils/firebaseService';
 
 const DetailItem: React.FC<{ label: string, value: string | React.ReactNode }> = ({ label, value }) => (
     <div className="py-2 sm:grid sm:grid-cols-3 sm:gap-4">
@@ -20,10 +19,9 @@ const DetailItem: React.FC<{ label: string, value: string | React.ReactNode }> =
     </div>
 );
 
-
 const AgentProfilePage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
-    const { state, dispatchWithOffline } = useData();
+    const { state } = useData();
     const { showToast } = useToast();
     const navigate = useNavigate();
 
@@ -70,16 +68,14 @@ const AgentProfilePage: React.FC = () => {
         navigate('/messages', { state: { agentId: agent.id } });
     }, [navigate, agent]);
 
-    const handleToggleStatus = useCallback(() => {
+    const handleToggleStatus = useCallback(async () => {
         if (!agent) return;
         const newStatus = agent.status === 'active' ? 'inactive' : 'active';
         if (window.confirm(`Are you sure you want to ${newStatus === 'active' ? 'activate' : 'deactivate'} this agent?`)) {
-            dispatchWithOffline({
-                type: 'UPDATE_AGENT_STATUS',
-                payload: { agentId: agent.id, status: newStatus }
-            });
+            await firebaseService.updateAgentStatus(agent.id, newStatus);
+            showToast(`Agent has been ${newStatus}.`, 'success');
         }
-    }, [dispatchWithOffline, agent]);
+    }, [agent, showToast]);
 
     const handleResetPassword = useCallback(() => {
         if (!agent) return;

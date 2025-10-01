@@ -1,15 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useData } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import { FuneralPackage, MedicalPackage, CashBasedAddon, Participant, PaymentMethod } from '../../types';
+import { FuneralPackage, MedicalPackage, CashBasedAddon, Participant, PaymentMethod, PolicyType } from '../../types';
 import { calculatePremium } from '../../utils/policyHelpers';
 import { FUNERAL_PACKAGE_DETAILS, MEDICAL_PRICING, CASH_BASED_ADDON_PRICING } from '../../constants';
 import CameraCaptureModal from '../../components/modals/CameraCaptureModal';
 import SignatureModal from '../../components/modals/SignatureModal';
+import * as firebaseService from '../../utils/firebaseService';
 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { label: string }> = ({ label, id, ...props }) => (
     <div className="flex-1 min-w-[48%]">
@@ -27,35 +27,127 @@ const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { label: 
     </div>
 );
 
-// The TempParticipant type should omit `memberSuffix` as this is generated later by the data reducer.
+const RadioGroup: React.FC<{ label: string; name: string; options: { label: string; value: string }[]; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }> = ({ label, name, options, value, onChange }) => (
+    <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
+        <div className="mt-2 flex items-center space-x-4">
+            {options.map(option => (
+                <label key={option.value} className="flex items-center">
+                    <input
+                        type="radio"
+                        name={name}
+                        value={option.value}
+                        checked={value === option.value}
+                        onChange={onChange}
+                        className="h-4 w-4 text-pink-600 border-gray-300 focus:ring-pink-500"
+                    />
+                    <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">{option.label}</span>
+                </label>
+            ))}
+        </div>
+    </div>
+);
+
 type TempParticipant = Omit<Participant, 'id' | 'memberSuffix'> & { _tempId: number };
 const emptyParticipant: Omit<TempParticipant, '_tempId' | 'relationship'> = { 
     firstName: '', surname: '', dateOfBirth: '', idNumber: '', gender: 'Male',
-    branch: '', phone: '', phone2: '', email: '', streetAddress: '', town: '', postalAddress: '', medicalPackage: MedicalPackage.NONE,
+    branch: '', phone: '', phone2: '', email: '', streetAddress: '', town: '', postalAddress: '', medicalPackage: MedicalPackage.NONE, cashBackAddon: CashBasedAddon.NONE,
 };
+
+const TermsAndConditions: React.FC = () => {
+    const [isOpen, setIsOpen] = useState(false);
+    return (
+         <Card className="p-0">
+            <button type="button" onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center text-left p-6">
+                 <h3 className="text-xl leading-6 font-bold text-gray-900 dark:text-gray-100">Terms and Conditions ⚖️</h3>
+                 <svg xmlns="http://www.w3.org/2000/svg" className={`h-6 w-6 transform transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+            <div className={`px-6 pb-6 transition-all duration-300 overflow-hidden ${isOpen ? 'max-h-screen' : 'max-h-0 !pb-0'}`}>
+                <div className="text-sm text-gray-600 dark:text-gray-400 space-y-4 border-t pt-4 dark:border-gray-700">
+                     <div>
+                        <h4 className="font-bold text-base text-gray-800 dark:text-gray-200">Policy Application Form</h4>
+                        <p>The policy application form is divided into several sections. Section (A) is for Policy Holder Details, where you would enter your personal information like your name, ID number, and contact details. Section (D) is for Package Participants Details, where you list the people covered under the policy, including the policyholder, spouse, children, and dependents. The policy covers the policyholder, their spouse, and up to four children. It also allows for up to four dependents to be covered.</p>
+                    </div>
+
+                    <div>
+                        <h4 className="font-bold text-base text-gray-800 dark:text-gray-200">Package Selection and Costs</h4>
+                        <p>The policy offers different packages and add-ons.</p>
+                        <h5 className="font-semibold mt-2">Funeral Packages</h5>
+                        <ul className="list-disc list-inside ml-4">
+                            <li>Chitomborwizi Lite: $5.00 (family), $2.50 (single/dependents)</li>
+                            <li>Chitomborwizi Basic: $6.00 (family), $3.00 (single/dependents)</li>
+                            <li>Chitomborwizi Standard: $8.00 (family), $4.00 (single/dependents)</li>
+                            <li>Chitomborwizi Premium: $15.00 (family), $7.50 (single/dependents)</li>
+                        </ul>
+                        <h5 className="font-semibold mt-2">Muslim Funeral Packages</h5>
+                         <ul className="list-disc list-inside ml-4">
+                            <li>Chitomborwizi Muslim Standard: $5.00 (family), $2.50 (single/dependents)</li>
+                            <li>Chitomborwizi Muslim Premium: $10.00 (family), $5.00 (single/dependents)</li>
+                        </ul>
+                        <h5 className="font-semibold mt-2">Medical Packages (Per Head)</h5>
+                         <ul className="list-disc list-inside ml-4">
+                            <li>Package 1 Health: $1.00</li>
+                            <li>Alkane Lite: $7.00</li>
+                            <li>Alkane: $18.00</li>
+                        </ul>
+                         <h5 className="font-semibold mt-2">Cash-Based Add-Ons</h5>
+                         <p>You can add a cash-back option to your chosen package. The cost of the add-on is in addition to the package premium. The available options are:</p>
+                         <ul className="list-disc list-inside ml-4">
+                            <li>CB1: $250 payout for a $1.00 add-on premium.</li>
+                            <li>CB2: $500 payout for a $2.00 add-on premium.</li>
+                            <li>CB3: $750 payout for a $3.00 add-on premium.</li>
+                            <li>CB4: $1000 payout for a $4.00 add-on premium.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <p><strong>Waiting Period:</strong> All insured lives have a 3-month waiting period. There's a separate 24-month waiting period on suicidal deaths.</p>
+                        <p><strong>Grace Period:</strong> A 30-day grace period is given for non-payment of premiums. If a policy lapses, it can be reinstated after all due premiums are paid, but a new waiting period may apply.</p>
+                        <p><strong>Age Limits:</strong> The principal member must be between 18 and 64 at the time of policy inception. Children are covered up to age 18, or 25 if they are full-time tertiary students. The maximum age for dependents is 65 years at policy inception.</p>
+                        <p><strong>Claims Procedure:</strong> In the event of a death, you must notify Stone River within 48 hours. The claim will be processed upon receipt of required documents, including the deceased's national identity card or birth certificate. Claims for medical services will be paid in cash in lieu of a service.</p>
+                    </div>
+                </div>
+            </div>
+        </Card>
+    );
+};
+
 
 const NewPolicyPage: React.FC = () => {
     const { user } = useAuth();
-    const { dispatchWithOffline } = useData();
     const { showToast } = useToast();
     const navigate = useNavigate();
+    const [isLoading, setIsLoading] = useState(false);
 
+    const [policyType, setPolicyType] = useState<PolicyType>(PolicyType.STANDARD);
     const [policyStartDate, setPolicyStartDate] = useState(new Date().toISOString().split('T')[0]);
     const [customerData, setCustomerData] = useState({
         firstName: '', surname: '', dateOfBirth: '', idNumber: '', gender: 'Male' as 'Male' | 'Female',
-        branch: '', phone: '', phone2: '', email: '', streetAddress: '', town: '', postalAddress: '', medicalPackage: MedicalPackage.NONE,
+        branch: '', phone: '', phone2: '', email: '', streetAddress: '', town: '', postalAddress: '', medicalPackage: MedicalPackage.NONE, cashBackAddon: CashBasedAddon.NONE,
     });
     const [participants, setParticipants] = useState<TempParticipant[]>([]);
-    const [packages, setPackages] = useState({
-        funeralPackage: FuneralPackage.CHITOMBORWIZI_LITE,
-        cashBackAddon: CashBasedAddon.NONE,
-    });
+    const [funeralPackage, setFuneralPackage] = useState(FuneralPackage.CHITOMBORWIZI_LITE);
     const [paymentMethod, setPaymentMethod] = useState(PaymentMethod.ECOCASH);
     const [idDocumentImage, setIdDocumentImage] = useState<string | null>(null);
     const [receiptImage, setReceiptImage] = useState<string | null>(null);
     const [signatureImage, setSignatureImage] = useState<string | null>(null);
     const [isCameraOpen, setIsCameraOpen] = useState<'id' | 'receipt' | null>(null);
     const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
+
+    const availableFuneralPackages = useMemo(() => {
+        if (policyType === PolicyType.HYBRID) {
+            return [FuneralPackage.CHITOMBORWIZI_MUSLIM_STANDARD, FuneralPackage.CHITOMBORWIZI_MUSLIM_PREMIUM];
+        }
+        return [FuneralPackage.CHITOMBORWIZI_LITE, FuneralPackage.CHITOMBORWIZI_BASIC, FuneralPackage.CHITOMBORWIZI_STANDARD, FuneralPackage.CHITOMBORWIZI_PREMIUM];
+    }, [policyType]);
+
+    useEffect(() => {
+        if (!availableFuneralPackages.includes(funeralPackage)) {
+            setFuneralPackage(availableFuneralPackages[0]);
+        }
+    }, [availableFuneralPackages, funeralPackage]);
 
     const participantCounts = useMemo(() => ({
         spouse: participants.filter(p => p.relationship === 'Spouse').length,
@@ -65,20 +157,16 @@ const NewPolicyPage: React.FC = () => {
 
     const policyDataForPremium = useMemo(() => {
         const allParticipantsForCalc = [
-            { relationship: 'Self' as const, medicalPackage: customerData.medicalPackage },
-            ...participants.map(p => ({ relationship: p.relationship, medicalPackage: p.medicalPackage }))
+            { relationship: 'Self' as const, medicalPackage: customerData.medicalPackage, cashBackAddon: customerData.cashBackAddon },
+            ...participants.map(p => ({ relationship: p.relationship, medicalPackage: p.medicalPackage, cashBackAddon: p.cashBackAddon }))
         ];
-        return { ...packages, participants: allParticipantsForCalc };
-    }, [packages, participants, customerData.medicalPackage]);
+        return { funeralPackage, participants: allParticipantsForCalc };
+    }, [funeralPackage, participants, customerData.medicalPackage, customerData.cashBackAddon]);
 
     const premium = calculatePremium(policyDataForPremium);
 
     const handleCustomerChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         setCustomerData({ ...customerData, [e.target.name]: e.target.value });
-    };
-
-    const handlePackageChange = (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
-        setPackages({ ...packages, [e.target.name]: e.target.value });
     };
 
     const handleParticipantChange = (tempId: number, e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -106,47 +194,34 @@ const NewPolicyPage: React.FC = () => {
     };
     const removeParticipant = (tempId: number) => setParticipants(participants.filter(p => p._tempId !== tempId));
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!user || user.type !== 'agent') return;
         
-        const selfParticipant: Omit<Participant, 'id' | 'memberSuffix'> = {
-            ...customerData,
-            relationship: 'Self',
-        };
-
-        const allParticipantsData = [
-             selfParticipant,
-             ...participants.map(({ _tempId, ...p }) => p)
-        ];
-
-        const fullCustomerData = {
-            firstName: customerData.firstName, surname: customerData.surname, dateOfBirth: customerData.dateOfBirth,
-            idNumber: customerData.idNumber, gender: customerData.gender, branch: customerData.branch,
-            phone: customerData.phone, phone2: customerData.phone2, email: customerData.email,
-            streetAddress: customerData.streetAddress, town: customerData.town, postalAddress: customerData.postalAddress,
-            // FIX: Add policyNumber derived from idNumber to satisfy the Omit<Customer, ...> type for the ADD_CUSTOMER action.
-            policyNumber: customerData.idNumber.replace(/-/g, ''),
-            ...packages,
-            policyStartDate,
-            participants: allParticipantsData,
-            idDocumentImage: idDocumentImage || undefined,
-            signatureImage: signatureImage || undefined,
-        };
-
-        dispatchWithOffline({
-            type: 'ADD_CUSTOMER',
-            payload: {
+        setIsLoading(true);
+        try {
+            await firebaseService.createCustomer({
                 agentId: user.id,
-                customerData: fullCustomerData,
+                customerData: {
+                    ...customerData,
+                    funeralPackage,
+                    policyType,
+                    policyStartDate,
+                    idDocumentImage: idDocumentImage || undefined,
+                    signatureImage: signatureImage || undefined,
+                },
+                participants: participants.map(({ _tempId, ...p }) => p),
                 paymentAmount: premium,
                 paymentMethod,
-                receiptFilename: 'Initial Payment',
                 receiptImage: receiptImage || undefined,
-            }
-        });
-        showToast('New policy opened successfully!', 'success');
-        navigate('/customers');
+            });
+            showToast('New policy opened successfully!', 'success');
+            navigate('/customers');
+        } catch (error: any) {
+            showToast(error.message || 'Failed to open policy.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const dependentMedicalOptions = useMemo(() => {
@@ -154,10 +229,18 @@ const NewPolicyPage: React.FC = () => {
         return Object.values(MedicalPackage).filter(pkg => MEDICAL_PRICING[pkg as MedicalPackage] <= policyholderPrice);
     }, [customerData.medicalPackage]);
 
+    const dependentCashBackOptions = useMemo(() => {
+        const policyholderPrice = CASH_BASED_ADDON_PRICING[customerData.cashBackAddon].premium;
+        return Object.values(CashBasedAddon).filter(pkg => CASH_BASED_ADDON_PRICING[pkg].premium <= policyholderPrice);
+    }, [customerData.cashBackAddon]);
+
     return (
         <form onSubmit={handleSubmit} className="space-y-8 pb-32">
             <h2 className="text-3xl font-extrabold text-gray-800 dark:text-gray-100">Create New Policy</h2>
+            
+            <TermsAndConditions />
 
+            {/* Form sections... */}
             <Card title="Policyholder Details (Section A)">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div><span className="text-sm font-medium text-gray-500">Agent:</span> <span className="font-semibold">{user?.firstName} {user?.surname}</span></div>
@@ -183,6 +266,9 @@ const NewPolicyPage: React.FC = () => {
                     <Select label="Medical Package" name="medicalPackage" value={customerData.medicalPackage} onChange={handleCustomerChange}>
                         {Object.values(MedicalPackage).map(p => <option key={p} value={p}>{p} (+${MEDICAL_PRICING[p as MedicalPackage]}/person)</option>)}
                     </Select>
+                    <Select label="Cash-Based Add-on" name="cashBackAddon" value={customerData.cashBackAddon} onChange={handleCustomerChange}>
+                        {Object.values(CashBasedAddon).map(p => <option key={p} value={p}>{p} (+${CASH_BASED_ADDON_PRICING[p].premium})</option>)}
+                    </Select>
                     <Input label="Branch" name="branch" value={customerData.branch} onChange={handleCustomerChange} required />
                     <Input label="Contact Number 1" name="phone" value={customerData.phone} onChange={handleCustomerChange} required />
                     <Input label="Contact Number 2 (Optional)" name="phone2" value={customerData.phone2} onChange={handleCustomerChange} />
@@ -204,6 +290,9 @@ const NewPolicyPage: React.FC = () => {
                         </Select>
                          <Select label="Medical Package" name="medicalPackage" value={p.medicalPackage} onChange={(e) => handleParticipantChange(p._tempId, e)}>
                             {dependentMedicalOptions.map(pkg => <option key={pkg} value={pkg}>{pkg} (+${MEDICAL_PRICING[pkg as MedicalPackage]})</option>)}
+                        </Select>
+                        <Select label="Cash-Based Add-on" name="cashBackAddon" value={p.cashBackAddon} onChange={(e) => handleParticipantChange(p._tempId, e)}>
+                            {dependentCashBackOptions.map(pkg => <option key={pkg} value={pkg}>{pkg} (+${CASH_BASED_ADDON_PRICING[pkg].premium})</option>)}
                         </Select>
                         <Input label="Date of Birth" name="dateOfBirth" type="date" value={p.dateOfBirth} onChange={(e) => handleParticipantChange(p._tempId, e)} required />
                         <Input label="National ID Number" name="idNumber" value={p.idNumber} onChange={(e) => handleParticipantChange(p._tempId, e)} />
@@ -227,40 +316,31 @@ const NewPolicyPage: React.FC = () => {
             </Card>
 
             <Card title="Package Selection">
-                <div className="grid grid-cols-1 gap-6">
-                    <Select label="Funeral Package" name="funeralPackage" value={packages.funeralPackage} onChange={handlePackageChange}>
-                        {Object.values(FuneralPackage).map(p => <option key={p} value={p}>{p}</option>)}
+                 <RadioGroup
+                    label="Policy Type"
+                    name="policyType"
+                    value={policyType}
+                    onChange={(e) => setPolicyType(e.target.value as PolicyType)}
+                    options={[
+                        { label: 'Standard Policy', value: PolicyType.STANDARD },
+                        { label: 'Hybrid Policy', value: PolicyType.HYBRID },
+                    ]}
+                />
+                <div className="grid grid-cols-1 gap-6 mt-4">
+                    <Select label="Funeral Package" name="funeralPackage" value={funeralPackage} onChange={(e) => setFuneralPackage(e.target.value as FuneralPackage)}>
+                        {availableFuneralPackages.map(p => <option key={p} value={p}>{p}</option>)}
                     </Select>
                 </div>
 
-                {packages.funeralPackage && FUNERAL_PACKAGE_DETAILS[packages.funeralPackage] && (
+                {funeralPackage && FUNERAL_PACKAGE_DETAILS[funeralPackage] && (
                     <div className="mt-6 p-4 bg-pink-50 dark:bg-pink-900/50 rounded-lg">
-                        <h4 className="font-bold text-pink-800 dark:text-pink-200">{packages.funeralPackage} Details</h4>
-                        <p className="mt-2 text-sm text-pink-700 dark:text-pink-300">{FUNERAL_PACKAGE_DETAILS[packages.funeralPackage].description}</p>
+                        <h4 className="font-bold text-pink-800 dark:text-pink-200">{funeralPackage} Details</h4>
+                        <p className="mt-2 text-sm text-pink-700 dark:text-pink-300">{FUNERAL_PACKAGE_DETAILS[funeralPackage].description}</p>
                         <ul className="mt-2 list-disc list-inside text-sm text-pink-700 dark:text-pink-300 space-y-1">
-                            {FUNERAL_PACKAGE_DETAILS[packages.funeralPackage].benefits.map(b => <li key={b}>{b}</li>)}
+                            {FUNERAL_PACKAGE_DETAILS[funeralPackage].benefits.map(b => <li key={b}>{b}</li>)}
                         </ul>
                     </div>
                 )}
-                
-                <div className="mt-6">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Cash-Based Add-On</label>
-                    <div className="space-y-2">
-                        {Object.values(CashBasedAddon).map(addon => (
-                            <label key={addon} className="flex items-center p-3 bg-gray-50 dark:bg-gray-700/50 rounded-md border dark:border-gray-600 has-[:checked]:bg-pink-50 has-[:checked]:border-pink-400 dark:has-[:checked]:bg-pink-900/50 dark:has-[:checked]:border-pink-500">
-                                <input 
-                                    type="radio"
-                                    name="cashBackAddon"
-                                    value={addon}
-                                    checked={packages.cashBackAddon === addon}
-                                    onChange={handlePackageChange}
-                                    className="h-4 w-4 text-pink-600 border-gray-300 focus:ring-pink-500"
-                                />
-                                <span className="ml-3 text-sm font-medium text-gray-800 dark:text-gray-300">{addon} (+${CASH_BASED_ADDON_PRICING[addon].premium.toFixed(2)})</span>
-                            </label>
-                        ))}
-                    </div>
-                </div>
             </Card>
 
             <Card title="Payment & Submission">
@@ -293,54 +373,7 @@ const NewPolicyPage: React.FC = () => {
                         )}
                     </div>
                 </div>
-                 <Button type="submit" className="w-full mt-6">Open Policy</Button>
-            </Card>
-            
-            <Card title="Terms and Conditions ⚖️">
-                <div className="text-sm text-gray-600 dark:text-gray-400 space-y-4">
-                    <div>
-                        <h4 className="font-bold text-base text-gray-800 dark:text-gray-200">Policy Application Form</h4>
-                        <p>The policy application form is divided into several sections. Section (A) is for Policy Holder Details, where you would enter your personal information like your name, ID number, and contact details. Section (D) is for Package Participants Details, where you list the people covered under the policy, including the policyholder, spouse, children, and dependents. The policy covers the policyholder, their spouse, and up to four children. It also allows for up to four dependents to be covered.</p>
-                    </div>
-
-                    <div>
-                        <h4 className="font-bold text-base text-gray-800 dark:text-gray-200">Package Selection and Costs</h4>
-                        <p>The policy offers different packages and add-ons.</p>
-                        <h5 className="font-semibold mt-2">Funeral Packages</h5>
-                        <ul className="list-disc list-inside ml-4">
-                            <li>Chitomborwizi Lite: $5.00 (family), $2.50 (single/dependents)</li>
-                            <li>Chitomborwizi Basic: $6.00 (family), $3.00 (single/dependents)</li>
-                            <li>Chitomborwizi Standard: $8.00 (family), $4.00 (single/dependents)</li>
-                            <li>Chitomborwizi Premium: $15.00 (family), $7.50 (single/dependents)</li>
-                        </ul>
-                        <h5 className="font-semibold mt-2">Muslim Funeral Packages</h5>
-                         <ul className="list-disc list-inside ml-4">
-                            <li>Chitomborwizi Muslim Standard: $5.00 (family), $2.50 (single/dependents)</li>
-                            <li>Chitomborwizi Muslim Premium: $10.00 (family), $5.00 (single/dependents)</li>
-                        </ul>
-                        <h5 className="font-semibold mt-2">Medical Packages (Per Head)</h5>
-                         <ul className="list-disc list-inside ml-4">
-                            <li>ZimHealth: $1.00</li>
-                            <li>Family Life: $7.00</li>
-                            <li>Alkaane: $18.00</li>
-                        </ul>
-                         <h5 className="font-semibold mt-2">Cash-Based Add-Ons</h5>
-                         <p>You can add a cash-back option to your chosen package. The cost of the add-on is in addition to the package premium. The available options are:</p>
-                         <ul className="list-disc list-inside ml-4">
-                            <li>CB1: $250 payout for a $1.00 add-on premium.</li>
-                            <li>CB2: $500 payout for a $2.00 add-on premium.</li>
-                            <li>CB3: $750 payout for a $3.00 add-on premium.</li>
-                            <li>CB4: $1000 payout for a $4.00 add-on premium.</li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <p><strong>Waiting Period:</strong> All insured lives have a 3-month waiting period. There's a separate 24-month waiting period on suicidal deaths.</p>
-                        <p><strong>Grace Period:</strong> A 30-day grace period is given for non-payment of premiums. If a policy lapses, it can be reinstated after all due premiums are paid, but a new waiting period may apply.</p>
-                        <p><strong>Age Limits:</strong> The principal member must be between 18 and 64 at the time of policy inception. Children are covered up to age 18, or 25 if they are full-time tertiary students. The maximum age for dependents is 65 years at policy inception.</p>
-                        <p><strong>Claims Procedure:</strong> In the event of a death, you must notify Stone River within 48 hours. The claim will be processed upon receipt of required documents, including the deceased's national identity card or birth certificate. Claims for medical services will be paid in cash in lieu of a service.</p>
-                    </div>
-                </div>
+                 <Button type="submit" className="w-full mt-6" disabled={isLoading}>{isLoading ? 'Opening Policy...' : 'Open Policy'}</Button>
             </Card>
 
             <div className="fixed bottom-16 md:bottom-6 left-0 right-0 md:left-auto md:right-6 bg-white dark:bg-gray-800 border-t md:border border-gray-200 dark:border-gray-700 md:rounded-full shadow-lg p-3 md:py-3 md:px-6 z-40">

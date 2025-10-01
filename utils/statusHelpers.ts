@@ -2,7 +2,8 @@ import { Customer, AppRequest, PolicyStatus, RequestType, MakePaymentRequest, Re
 import { calculateOutstandingBalance } from './policyHelpers';
 
 export interface PaymentHistoryItem {
-    id: number;
+    // FIX: Changed id to string to match the request id type.
+    id: string;
     date: string;
     description: string;
     amount: number | null;

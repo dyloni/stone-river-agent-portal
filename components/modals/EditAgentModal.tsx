@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { useData } from '../../contexts/DataContext';
 import { useToast } from '../../contexts/ToastContext';
 import Button from '../ui/Button';
 import { Agent } from '../../types';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface EditAgentModalProps {
     agent: Agent;
@@ -28,8 +28,8 @@ const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { label: 
 );
 
 const EditAgentModal: React.FC<EditAgentModalProps> = ({ agent, onClose }) => {
-    const { dispatchWithOffline } = useData();
     const { showToast } = useToast();
+    const [isLoading, setIsLoading] = useState(false);
     const [agentData, setAgentData] = useState<EditableAgentData>({
         firstName: agent.firstName,
         surname: agent.surname,
@@ -47,14 +47,18 @@ const EditAgentModal: React.FC<EditAgentModalProps> = ({ agent, onClose }) => {
         setAgentData({ ...agentData, [e.target.name]: e.target.value });
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        dispatchWithOffline({
-            type: 'ADMIN_UPDATE_AGENT_DETAILS',
-            payload: { agentId: agent.id, details: agentData },
-        });
-        showToast('Agent details updated successfully.', 'success');
-        onClose();
+        setIsLoading(true);
+        try {
+            await firebaseService.updateAgentDetails(agent.id, agentData);
+            showToast('Agent details updated successfully.', 'success');
+            onClose();
+        } catch(error: any) {
+            showToast(error.message || 'Failed to update agent details.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -83,8 +87,8 @@ const EditAgentModal: React.FC<EditAgentModalProps> = ({ agent, onClose }) => {
                         </div>
                     </div>
                     <div className="bg-gray-50 dark:bg-gray-700/50 px-6 py-3 flex justify-end space-x-2 rounded-b-lg">
-                        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-                        <Button type="submit">Save Changes</Button>
+                        <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>Cancel</Button>
+                        <Button type="submit" disabled={isLoading}>{isLoading ? 'Saving...' : 'Save Changes'}</Button>
                     </div>
                 </form>
             </div>

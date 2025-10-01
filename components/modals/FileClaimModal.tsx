@@ -1,10 +1,9 @@
-
 import React, { useState } from 'react';
-import { Customer, RequestType, FileClaimRequest } from '../../types';
+import { Customer, RequestType, FileClaimRequest, Participant } from '../../types';
 import Button from '../ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
-import * as api from '../../utils/api';
+import * as firebaseService from '../../utils/firebaseService';
 
 interface FileClaimModalProps {
     customer: Customer;
@@ -14,7 +13,7 @@ interface FileClaimModalProps {
 const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }> = ({ label, id, children, ...props }) => (
     <div>
         <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
-        <select id={id} {...props} className="mt-1 block w-full pl-3 pr-10 py-2 text-base bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+        <select id={id} {...props} className="mt-1 block w-full pl-3 pr-10 py-2 text-base bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-pink-500 focus:border-pink-500 sm:text-sm rounded-md">
             {children}
         </select>
     </div>
@@ -23,14 +22,14 @@ const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { label: 
 const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement> & { label: string }> = ({ label, id, ...props }) => (
     <div>
         <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
-        <input id={id} {...props} className="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+        <input id={id} {...props} className="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-pink-500 focus:border-pink-500 sm:text-sm" />
     </div>
 );
 
 const Textarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }> = ({ label, id, ...props }) => (
     <div>
         <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
-        <textarea id={id} {...props} className="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+        <textarea id={id} {...props} className="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-pink-500 focus:border-pink-500 sm:text-sm" />
     </div>
 );
 
@@ -38,7 +37,10 @@ const FileClaimModal: React.FC<FileClaimModalProps> = ({ customer, onClose }) =>
     const { user } = useAuth();
     const { showToast } = useToast();
     const [isLoading, setIsLoading] = useState(false);
-    const [participantId, setParticipantId] = useState<number | ''>(customer.participants[0]?.id || '');
+    // FIX: customer.participants is now an array.
+    const customerParticipants: Participant[] = customer.participants || [];
+    // FIX: The `id` property is now available on participant objects.
+    const [participantId, setParticipantId] = useState<string | ''>(customerParticipants[0]?.id || '');
     const [claimType, setClaimType] = useState<'Death' | 'Medical'>('Death');
     const [incidentDate, setIncidentDate] = useState('');
     const [details, setDetails] = useState('');
@@ -49,17 +51,16 @@ const FileClaimModal: React.FC<FileClaimModalProps> = ({ customer, onClose }) =>
         
         setIsLoading(true);
         try {
-            // FIX: Assign payload to a variable to avoid TypeScript excess property checking on object literals for union types.
-            const payload: Omit<FileClaimRequest, 'id' | 'status' | 'createdAt' | 'adminNotes'> = {
+            const payload = {
                 requestType: RequestType.FILE_CLAIM,
                 agentId: user.id,
                 customerId: customer.id,
-                participantId: Number(participantId),
+                participantId: participantId,
                 claimType,
                 incidentDate,
                 details
             };
-            await api.addRequest(payload);
+            await firebaseService.addRequest(payload);
             showToast('Claim request submitted successfully!', 'success');
             onClose();
         } catch (error) {
@@ -76,8 +77,9 @@ const FileClaimModal: React.FC<FileClaimModalProps> = ({ customer, onClose }) =>
                     <div className="p-6">
                         <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">File Claim for {`${customer.firstName} ${customer.surname}`}</h3>
                         <div className="space-y-4">
-                            <Select label="Participant" value={participantId} onChange={(e) => setParticipantId(Number(e.target.value))} required>
-                                {customer.participants.map(p => (
+                            <Select label="Participant" value={participantId} onChange={(e) => setParticipantId(e.target.value)} required>
+                                {/* FIX: The `id` property is now available on participant objects. */}
+                                {customerParticipants.map(p => (
                                     <option key={p.id} value={p.id}>{`${p.firstName} ${p.surname} (${p.relationship})`}</option>
                                 ))}
                             </Select>

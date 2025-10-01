@@ -4,7 +4,7 @@ import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import { AppRequest, RequestStatus } from '../../types';
 import ViewRequestModal from '../../components/modals/ViewRequestModal';
-import * as api from '../../utils/api';
+import * as firebaseService from '../../utils/firebaseService';
 
 const AdminRequests: React.FC = () => {
     const { state } = useData();
@@ -36,16 +36,16 @@ const AdminRequests: React.FC = () => {
         return agent ? `${agent.firstName} ${agent.surname}` : `ID: ${agentId}`;
     };
 
-    const handleUpdateRequest = async (requestId: number, newStatus: RequestStatus, adminNotes?: string) => {
-        await api.updateRequest({ requestId, newStatus, adminNotes: adminNotes || '' });
+    const handleUpdateRequest = async (requestId: string, newStatus: RequestStatus, adminNotes?: string) => {
+        await firebaseService.updateRequest(requestId, newStatus, adminNotes || '');
         setSelectedRequest(null);
     };
 
     return (
         <div>
             <div className="flex flex-col md:flex-row justify-between md:items-center mb-6 space-y-4 md:space-y-0">
-                <h2 className="text-3xl font-extrabold text-gray-800">Manage Requests</h2>
-                <div className="flex items-center gap-2 p-1 bg-gray-200 rounded-lg">
+                <h2 className="text-3xl font-extrabold text-gray-800 dark:text-gray-100">Manage Requests</h2>
+                <div className="flex items-center gap-2 p-1 bg-gray-200 dark:bg-gray-700 rounded-lg">
                     {(['All', ...Object.values(RequestStatus)]).map(status => (
                         <button 
                             key={status}
@@ -60,30 +60,30 @@ const AdminRequests: React.FC = () => {
             
             <Card className="p-0 sm:p-0">
                 <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
-                        <thead className="bg-gray-50">
+                    <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                        <thead className="bg-gray-50 dark:bg-gray-700/50">
                             <tr>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Customer/Subject</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Agent</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Type</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Date</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Customer/Subject</th>
+                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Agent</th>
+                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Type</th>
+                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Date</th>
+                                <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider">Status</th>
                             </tr>
                         </thead>
-                        <tbody className="bg-white divide-y divide-gray-200">
+                        <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                             {filteredRequests.length > 0 ? filteredRequests.map(request => (
-                                <tr key={request.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => setSelectedRequest(request)}>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{getIdentifier(request)}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{getAgentName(request.agentId)}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{request.requestType}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{new Date(request.createdAt).toLocaleDateString()}</td>
+                                <tr key={request.id} className="hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer" onClick={() => setSelectedRequest(request)}>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-200">{getIdentifier(request)}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{getAgentName(request.agentId)}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{request.requestType}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{new Date(request.createdAt).toLocaleDateString()}</td>
                                     <td className="px-6 py-4 whitespace-nowrap">
                                         <Badge status={request.status} />
                                     </td>
                                 </tr>
                             )) : (
                                 <tr>
-                                    <td colSpan={5} className="px-6 py-10 text-center text-gray-500">No requests found for this filter.</td>
+                                    <td colSpan={5} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">No requests found for this filter.</td>
                                 </tr>
                             )}
                         </tbody>
@@ -96,6 +96,7 @@ const AdminRequests: React.FC = () => {
                     request={selectedRequest} 
                     onClose={() => setSelectedRequest(null)}
                     isAdmin={true}
+                    // FIX: This now correctly matches the expected signature in ViewRequestModal.
                     onUpdateRequest={handleUpdateRequest}
                 />
             )}
